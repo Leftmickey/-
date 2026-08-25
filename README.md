@@ -18,19 +18,16 @@ Windows 11 用的 Python 視窗程式：選擇本機網路卡、搜尋該網卡�
 ## Windows 11 安裝
 
 1. 安裝 [Python 3.10+](https://www.python.org/downloads/)，安裝時勾選 **Add python.exe to PATH**。
-2. 在專案資料夾執行：
+2. 雙擊 `run.bat`。它會自動建立 `.venv`、安裝套件並啟動視窗。
+
+若 Windows 跳出 Microsoft Store 而不是 Python，到 **設定 → 應用程式 → 進階應用程式設定 → 應用程式執行別名**，把 `python.exe` / `python3.exe` 關掉，或改用官網安裝包。
+
+手動執行也可以：
 
 ```bat
-python -m pip install -r requirements.txt
-python main.py
-```
-
-或直接雙擊 `run.bat`。
-
-也可：
-
-```bat
-python -m app
+py -3 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python main.py
 ```
 
 `tkinter` 是 Windows 官方 Python 內建套件，不需另外安裝。
@@ -63,7 +60,7 @@ python -m app
 ## 測試
 
 ```bat
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
