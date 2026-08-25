@@ -30,7 +30,13 @@ def _enable_dpi_awareness() -> None:
 def _pick_font() -> tuple[str, int]:
     if sys.platform == "win32":
         return ("Microsoft JhengHei UI", 10)
-    return ("Noto Sans CJK TC", 10)
+    return ("WenQuanYi Micro Hei", 10)
+
+
+def _platform_label() -> str:
+    if sys.platform == "win32":
+        return "Windows 11 ／ Python"
+    return f"Python（開發於 {sys.platform}，目標系統為 Windows 11）"
 
 
 # Windows 11 風格深色主題
@@ -100,32 +106,43 @@ class ScannerApp(tk.Tk):
         style.configure("Status.TLabel", background="#151515", foreground=FG_DIM)
         style.configure("TLabelframe", background=BG_PANEL, foreground=FG)
         style.configure("TLabelframe.Label", background=BG_PANEL, foreground=ACCENT)
+        style.configure(
+            "TSpinbox",
+            fieldbackground=BG_INPUT,
+            background=BG_INPUT,
+            foreground=FG,
+            arrowsize=14,
+            padding=3,
+        )
 
     def _build_ui(self) -> None:
         header = ttk.Frame(self)
         header.pack(fill="x", padx=16, pady=(12, 6))
         ttk.Label(header, text="網路卡 · 區網裝置 · AV over IP", style="Header.TLabel").pack(side="left")
-        ttk.Label(header, text="Windows 11 ／ Python", style="Dim.TLabel").pack(side="right")
+        ttk.Label(header, text=_platform_label(), style="Dim.TLabel").pack(side="right")
 
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=16, pady=6)
-        ttk.Label(bar, text="選擇網路卡").pack(side="left")
+        bar.columnconfigure(1, weight=1)
+        ttk.Label(bar, text="選擇網路卡").grid(row=0, column=0, sticky="w")
         self.nic_var = tk.StringVar()
-        self.nic_combo = ttk.Combobox(bar, textvariable=self.nic_var, state="readonly", width=72)
-        self.nic_combo.pack(side="left", padx=8)
+        self.nic_combo = ttk.Combobox(bar, textvariable=self.nic_var, state="readonly")
+        self.nic_combo.grid(row=0, column=1, sticky="ew", padx=8)
         self.nic_combo.bind("<<ComboboxSelected>>", lambda _e: self._show_nic_info())
-        ttk.Button(bar, text="重新整理網卡", command=self.refresh_adapters).pack(side="left", padx=4)
-        self.scan_btn = ttk.Button(bar, text="搜尋裝置", style="Accent.TButton", command=self.start_scan)
-        self.scan_btn.pack(side="left", padx=4)
-        self.stop_btn = ttk.Button(bar, text="停止", command=self.stop_scan, state="disabled")
-        self.stop_btn.pack(side="left", padx=4)
-        ttk.Button(bar, text="匯出 JSON", command=self.export_json).pack(side="left", padx=4)
+        btns = ttk.Frame(bar)
+        btns.grid(row=0, column=2, sticky="e")
+        ttk.Button(btns, text="重新整理網卡", command=self.refresh_adapters).pack(side="left", padx=3)
+        self.scan_btn = ttk.Button(btns, text="搜尋裝置", style="Accent.TButton", command=self.start_scan)
+        self.scan_btn.pack(side="left", padx=3)
+        self.stop_btn = ttk.Button(btns, text="停止", command=self.stop_scan, state="disabled")
+        self.stop_btn.pack(side="left", padx=3)
+        ttk.Button(btns, text="匯出 JSON", command=self.export_json).pack(side="left", padx=3)
 
         opt = ttk.Frame(self)
         opt.pack(fill="x", padx=16, pady=(0, 6))
         ttk.Label(opt, text="探索秒數", style="Dim.TLabel").pack(side="left")
         self.timeout_var = tk.IntVar(value=8)
-        ttk.Spinbox(opt, from_=3, to=30, textvariable=self.timeout_var, width=5).pack(side="left", padx=6)
+        ttk.Spinbox(opt, from_=3, to=30, textvariable=self.timeout_var, width=6).pack(side="left", padx=(8, 16))
         self.ping_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(opt, text="Ping／ARP 掃描子網", variable=self.ping_var).pack(side="left", padx=10)
         self.av_only_var = tk.BooleanVar(value=False)
@@ -136,14 +153,23 @@ class ScannerApp(tk.Tk):
         self.nic_info = ttk.Label(self, text="尚未選擇網路卡", style="Dim.TLabel", justify="left")
         self.nic_info.pack(fill="x", padx=16, pady=(0, 8))
 
-        body = ttk.Frame(self)
+        body = ttk.Panedwindow(self, orient="horizontal")
         body.pack(fill="both", expand=True, padx=16, pady=4)
 
         left = ttk.Frame(body, style="Panel.TFrame")
-        left.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        right = ttk.Frame(body, style="Panel.TFrame")
+        body.add(left, weight=3)
+        body.add(right, weight=2)
+
         ttk.Label(left, text="已發現的網路裝置", style="Panel.TLabel").pack(anchor="w", padx=8, pady=6)
         columns = ("ip", "mac", "hostname", "vendor", "av", "source")
-        self.tree = ttk.Treeview(left, columns=columns, show="headings", selectmode="browse")
+        self.tree = ttk.Treeview(
+            left,
+            columns=columns,
+            displaycolumns=columns,
+            show="headings",
+            selectmode="browse",
+        )
         headings = {
             "ip": "IP 位址",
             "mac": "MAC",
@@ -152,21 +178,18 @@ class ScannerApp(tk.Tk):
             "av": "AV over IP",
             "source": "探索來源",
         }
-        widths = {"ip": 130, "mac": 150, "hostname": 160, "vendor": 150, "av": 180, "source": 140}
+        widths = {"ip": 140, "mac": 150, "hostname": 200, "vendor": 180, "av": 160, "source": 120}
         for col in columns:
             self.tree.heading(col, text=headings[col], command=lambda c=col: self._sort_by(c))
-            self.tree.column(col, width=widths[col], stretch=True)
+            self.tree.column(col, width=widths[col], minwidth=80, stretch=True, anchor="w")
         yscroll = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=yscroll.set)
         self.tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(0, 8))
         yscroll.pack(side="right", fill="y", pady=(0, 8), padx=(0, 8))
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._show_device())
-        self.tree.tag_configure("av", background="#1c3d30")
-        self.tree.tag_configure("plain", background=BG_PANEL)
+        self.tree.tag_configure("av", background="#1c3d30", foreground=FG)
+        self.tree.tag_configure("plain", background=BG_PANEL, foreground=FG)
 
-        right = ttk.Frame(body, width=420, style="Panel.TFrame")
-        right.pack(side="right", fill="both")
-        right.pack_propagate(False)
         ttk.Label(right, text="裝置屬性", style="Panel.TLabel").pack(anchor="w", padx=8, pady=6)
         self.nb = ttk.Notebook(right)
         self.nb.pack(fill="both", expand=True, padx=8, pady=(0, 8))
@@ -323,7 +346,7 @@ class ScannerApp(tk.Tk):
             self.tree.delete(iid)
         self._device_by_iid.clear()
         for idx, device in enumerate(self._visible_devices()):
-            iid = str(idx)
+            iid = f"dev-{idx}"
             tag = "av" if device.av.detected else "plain"
             self.tree.insert(
                 "",

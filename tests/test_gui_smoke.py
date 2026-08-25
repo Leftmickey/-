@@ -14,18 +14,41 @@ def test_gui_smoke_lists_nics():
     except Exception:
         pytest.skip("未安裝 tkinter")
 
+    from app.avoip import classify_device
     from app.gui import ScannerApp
+    from app.models import NetworkDevice
 
     app = ScannerApp()
     try:
         app.update_idletasks()
         assert app.winfo_exists()
         assert isinstance(app.adapters, list)
-        # 操作：重新整理網卡、切換篩選、沒有裝置時匯出應提示
         app.refresh_adapters()
+        dante = classify_device(
+            NetworkDevice(
+                ip="192.168.10.30",
+                mac="00:1D:C1:00:11:22",
+                hostname="Console-Stage",
+                vendor="Audinate (Dante)",
+                nic_name="eth0",
+                discovery_sources=["ARP", "mDNS"],
+                mdns=[{"name": "Console._netaudio-cmc._udp.local.", "type": "_netaudio-cmc._udp.local.", "port": 4440}],
+            )
+        )
+        plain = NetworkDevice(ip="192.168.10.1", mac="00:11:22:33:44:55", hostname="gw", discovery_sources=["ARP"])
+        app.devices = [dante, plain]
+        app.av_only_var.set(False)
+        app._reload_table()
+        rows = app.tree.get_children()
+        assert len(rows) == 2
+        values = app.tree.item(rows[0])["values"]
+        assert values[0] == "192.168.10.30"
+        assert "Dante" in str(values[4])
         app.av_only_var.set(True)
         app._reload_table()
-        assert app.title()
+        assert len(app.tree.get_children()) == 1
         assert "AV over IP" in app.title()
+        av_panel = app.av_text.get("1.0", "end")
+        assert "Dante" in av_panel
     finally:
         app.destroy()
