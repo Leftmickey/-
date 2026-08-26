@@ -215,7 +215,9 @@ def discover(
             device.rtt_ms = ping_rtt_ms(device.ip)
         if not device.hostname:
             device.hostname = reverse_hostname(device.ip)
-        ports = probe_av_ports(device.ip, cancel=cancel)
+        ports, tcp_rtt = probe_av_ports(device.ip, cancel=cancel)
+        if device.rtt_ms is None and tcp_rtt is not None:
+            device.rtt_ms = tcp_rtt
         for port, banner in ports.items():
             if port not in device.open_ports:
                 device.open_ports.append(port)

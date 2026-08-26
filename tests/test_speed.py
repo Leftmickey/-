@@ -30,6 +30,39 @@ def test_device_speed_text_combines_nic_and_rtt():
     assert device_speed_text(NetworkDevice(ip="10.0.0.2")) == "—"
 
 
+def test_tcp_connect_rtt_localhost():
+    import socket
+    import threading
+    from app.scanners.port_probe import probe_av_ports
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    stop = False
+
+    def accept() -> None:
+        while not stop:
+            server.settimeout(0.3)
+            try:
+                conn, _addr = server.accept()
+            except OSError:
+                continue
+            conn.close()
+
+    thread = threading.Thread(target=accept, daemon=True)
+    thread.start()
+    try:
+        found, rtt = probe_av_ports("127.0.0.1", ports=[port])
+        assert port in found
+        assert rtt is not None
+        assert rtt < 200
+    finally:
+        stop = True
+        server.close()
+
+
 def test_parse_netsh_wifi_rate():
     sample = """
     Name                   : Wi-Fi
