@@ -90,6 +90,8 @@ class NetworkDevice:
     sap: list[dict[str, Any]] = field(default_factory=list)
     nmos: dict[str, Any] = field(default_factory=dict)
     av: AvOverIpInfo = field(default_factory=AvOverIpInfo)
+    link_speed_mbps: int | None = None
+    rtt_ms: float | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     def display_name(self) -> str:

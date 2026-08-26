@@ -35,6 +35,8 @@ def test_gui_smoke_lists_nics(monkeypatch):
                 vendor="Audinate (Dante)",
                 nic_name="eth0",
                 discovery_sources=["ARP", "mDNS"],
+                link_speed_mbps=1000,
+                rtt_ms=1.0,
                 mdns=[{"name": "Console._netaudio-cmc._udp.local.", "type": "_netaudio-cmc._udp.local.", "port": 4440}],
             )
         )
@@ -50,6 +52,7 @@ def test_gui_smoke_lists_nics(monkeypatch):
         assert row["ip"] == "192.168.10.30"
         assert "Dante" in str(row["av"])
         assert str(row["web"]).startswith("http://")
+        assert "Gbps" in str(row["speed"])
         app.av_only_var.set(True)
         app._reload_table()
         assert len(app.tree.get_children()) == 1

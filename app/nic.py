@@ -55,8 +55,8 @@ def _windows_adapter_meta() -> dict[str, dict[str, str]]:
     if not _is_windows():
         return {}
     cmd = (
-        "Get-NetAdapter | Select-Object Name,InterfaceDescription,LinkSpeed,Status "
-        "| ConvertTo-Csv -NoTypeInformation"
+        "Get-NetAdapter | ForEach-Object { "
+        "$_.Name + '|' + $_.InterfaceDescription + '|' + $_.LinkSpeed + '|' + $_.Status }"
     )
     try:
         result = subprocess.run(
@@ -71,11 +71,13 @@ def _windows_adapter_meta() -> dict[str, dict[str, str]]:
     if result.returncode != 0 or not result.stdout.strip():
         return {}
     lines = [ln.strip() for ln in result.stdout.splitlines() if ln.strip()]
-    if len(lines) < 2:
+    if not lines:
         return {}
     meta: dict[str, dict[str, str]] = {}
-    for line in lines[1:]:
-        parts = [p.strip().strip('"') for p in line.split(",")]
+    for line in lines:
+        if line.lower().startswith("name|"):
+            continue
+        parts = [p.strip().strip('"') for p in line.split("|")]
         if len(parts) < 2:
             continue
         name = parts[0]
@@ -104,6 +106,24 @@ def _parse_speed(stats_speed: int, link_speed_text: str) -> int | None:
                 return 0
             return int(value * mult)
     return None
+
+
+def _windows_wifi_rate() -> int | None:
+    if not _is_windows():
+        return None
+    try:
+        result = subprocess.run(
+            ["netsh", "wlan", "show", "interfaces"],
+            capture_output=True,
+            text=True,
+            timeout=6,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    from app.speed import parse_netsh_wifi_rate
+
+    return parse_netsh_wifi_rate(result.stdout or "")
 
 
 def list_adapters(include_down: bool = True) -> list[NetworkAdapter]:
@@ -136,6 +156,10 @@ def list_adapters(include_down: bool = True) -> list[NetworkAdapter]:
         extra = win_meta.get(name, {})
         description = extra.get("description", "")
         speed = _parse_speed(getattr(stats, "speed", 0) or 0, extra.get("link_speed", ""))
+        if not speed:
+            from app.speed import linux_iface_speed_mbps
+
+            speed = linux_iface_speed_mbps(name)
         adapters.append(
             NetworkAdapter(
                 name=name,
@@ -152,6 +176,12 @@ def list_adapters(include_down: bool = True) -> list[NetworkAdapter]:
         )
 
     adapters.sort(key=lambda a: (not a.is_up, not bool(a.ipv4), a.name.lower()))
+    if _is_windows():
+        wifi_rate = _windows_wifi_rate()
+        if wifi_rate:
+            for adapter in adapters:
+                if adapter.adapter_type == "Wi-Fi" and not adapter.speed_mbps:
+                    adapter.speed_mbps = wifi_rate
     return adapters
 
 

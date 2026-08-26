@@ -13,12 +13,15 @@ def test_format_general_contains_core_fields():
         open_ports=[80, 554],
         services=["RTSP"],
         banners={"554": "RTSP/1.0 200 OK"},
+        link_speed_mbps=1000,
+        rtt_ms=2,
     )
     text = format_general(device)
     assert "10.1.1.8" in text
     assert "Dante-Stage" in text
     assert "554" in text
     assert "http://10.1.1.8/" in text
+    assert "1.0 Gbps" in text
 
 
 def test_format_av_with_stream():

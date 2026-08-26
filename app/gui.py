@@ -12,6 +12,7 @@ from app.discovery import discover
 from app.models import NetworkAdapter, NetworkDevice
 from app.nic import list_adapters
 from app.settings import DEFAULT_FONT, MAX_FONT, MIN_FONT, clamp_font_size, load_settings, save_settings
+from app.speed import device_speed_text
 from app.webpages import preferred_web_url, web_urls_for_device
 
 
@@ -211,7 +212,7 @@ class ScannerApp(tk.Tk):
         body.add(right, weight=2)
 
         ttk.Label(left, text="已發現的網路裝置", style="Panel.TLabel").pack(anchor="w", padx=8, pady=6)
-        columns = ("ip", "web", "mac", "hostname", "vendor", "av", "source")
+        columns = ("ip", "speed", "web", "mac", "hostname", "vendor", "av", "source")
         self.tree = ttk.Treeview(
             left,
             columns=columns,
@@ -221,6 +222,7 @@ class ScannerApp(tk.Tk):
         )
         headings = {
             "ip": "IP 位址",
+            "speed": "連線速度",
             "mac": "MAC",
             "hostname": "主機名稱",
             "vendor": "廠商",
@@ -228,7 +230,16 @@ class ScannerApp(tk.Tk):
             "source": "探索來源",
             "web": "網頁",
         }
-        widths = {"ip": 130, "web": 180, "mac": 140, "hostname": 180, "vendor": 150, "av": 140, "source": 110}
+        widths = {
+            "ip": 120,
+            "speed": 150,
+            "web": 170,
+            "mac": 130,
+            "hostname": 160,
+            "vendor": 140,
+            "av": 130,
+            "source": 100,
+        }
         for col in columns:
             self.tree.heading(col, text=headings[col], command=lambda c=col: self._sort_by(c))
             self.tree.column(col, width=widths[col], minwidth=70, stretch=True, anchor="w")
@@ -420,6 +431,7 @@ class ScannerApp(tk.Tk):
                 iid=iid,
                 values=(
                     device.ip,
+                    device_speed_text(device),
                     preferred_web_url(device) or "—",
                     device.mac,
                     device.hostname,
@@ -451,6 +463,7 @@ class ScannerApp(tk.Tk):
             "av": lambda d: d.av_summary(),
             "source": lambda d: ",".join(d.discovery_sources),
             "web": lambda d: preferred_web_url(d),
+            "speed": lambda d: d.link_speed_mbps or 0,
         }
         key = mapping[col]
         self.devices.sort(key=key, reverse=self._sort_desc)
@@ -564,6 +577,7 @@ def format_general(device: NetworkDevice) -> str:
             f"主機名稱：{device.hostname or '—'}",
             f"廠商（OUI）：{device.vendor or '未知'}",
             f"所屬網卡：{device.nic_name or '—'}",
+            f"連線速度：{device_speed_text(device)}",
             f"探索來源：{', '.join(device.discovery_sources) or '—'}",
             f"開放的 AV／管理埠：{ports}",
             f"服務：{services}",

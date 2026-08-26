@@ -15,6 +15,7 @@ from app.scanners.port_probe import probe_av_ports
 from app.scanners.sap_scan import sap_discover
 from app.scanners.ssdp_scan import ssdp_discover
 from app.scanners.wsd_scan import wsd_discover
+from app.speed import ping_rtt_ms
 
 StatusFn = Callable[[str], None]
 DeviceFn = Callable[[NetworkDevice], None]
@@ -79,6 +80,16 @@ class DeviceIndex:
                 device.banners[str(kwargs.get("port"))] = str(kwargs["banner"])[:300]
             if kwargs.get("service"):
                 device.services = merge_unique(device.services + [str(kwargs["service"])])
+            if kwargs.get("rtt_ms") is not None and device.rtt_ms is None:
+                try:
+                    device.rtt_ms = float(kwargs["rtt_ms"])
+                except (TypeError, ValueError):
+                    pass
+            if kwargs.get("link_speed_mbps") is not None and device.link_speed_mbps is None:
+                try:
+                    device.link_speed_mbps = int(kwargs["link_speed_mbps"])
+                except (TypeError, ValueError):
+                    pass
             if device.mac and not device.vendor:
                 device.vendor = vendor_from_mac(device.mac)
             return device
@@ -144,7 +155,13 @@ def discover(
                 status(f"{kind} 探索發生錯誤：{exc}")
 
     for rec in collected.get("arp") or []:
-        index.upsert(ip=rec.get("ip"), mac=rec.get("mac"), source="ARP")
+        index.upsert(
+            ip=rec.get("ip"),
+            mac=rec.get("mac"),
+            source="ARP",
+            rtt_ms=rec.get("rtt_ms"),
+            link_speed_mbps=adapter.speed_mbps,
+        )
 
     for rec in collected.get("mdns") or []:
         ip = _first_ipv4(rec.get("ip_list") or [])
@@ -158,19 +175,28 @@ def discover(
             mdns=rec,
             port=rec.get("port") or None,
             service=str(rec.get("type") or ""),
+            link_speed_mbps=adapter.speed_mbps,
         )
 
     for rec in collected.get("ssdp") or []:
-        index.upsert(ip=rec.get("ip"), source="SSDP", ssdp=rec)
+        index.upsert(ip=rec.get("ip"), source="SSDP", ssdp=rec, link_speed_mbps=adapter.speed_mbps)
 
     for rec in collected.get("sap") or []:
-        index.upsert(ip=rec.get("ip"), source="SAP", sap=rec)
+        index.upsert(ip=rec.get("ip"), source="SAP", sap=rec, link_speed_mbps=adapter.speed_mbps)
 
     for rec in collected.get("wsd") or []:
         for kind in rec.get("kinds") or ["WS-Discovery"]:
-            index.upsert(ip=rec.get("ip"), source="WS-Discovery", service=kind)
+            index.upsert(
+                ip=rec.get("ip"),
+                source="WS-Discovery",
+                service=kind,
+                link_speed_mbps=adapter.speed_mbps,
+            )
 
     devices = index.all()
+    for device in devices:
+        if adapter.speed_mbps and not device.link_speed_mbps:
+            device.link_speed_mbps = adapter.speed_mbps
     if not enrich or cancel.is_set():
         for device in devices:
             classify_device(device)
@@ -183,6 +209,10 @@ def discover(
     def enrich_one(device: NetworkDevice) -> NetworkDevice:
         if cancel.is_set() or not device.ip:
             return classify_device(device)
+        if adapter.speed_mbps and not device.link_speed_mbps:
+            device.link_speed_mbps = adapter.speed_mbps
+        if device.rtt_ms is None:
+            device.rtt_ms = ping_rtt_ms(device.ip)
         if not device.hostname:
             device.hostname = reverse_hostname(device.ip)
         ports = probe_av_ports(device.ip, cancel=cancel)

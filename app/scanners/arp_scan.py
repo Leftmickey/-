@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Event
 
 from app.models import NetworkAdapter
+from app.speed import ping_rtt_ms
 
 _WIN_ARP_LINE = re.compile(
     r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9A-Fa-f]{2}(?:[-:][0-9A-Fa-f]{2}){5})\s+\S+",
@@ -83,16 +84,8 @@ def _read_arp_table() -> list[tuple[str, str]]:
         return found
 
 
-def _ping_one(ip: str, timeout_ms: int = 250) -> None:
-    if sys.platform == "win32":
-        cmd = ["ping", "-n", "1", "-w", str(timeout_ms), ip]
-    else:
-        sec = max(1, int(round(timeout_ms / 1000)))
-        cmd = ["ping", "-c", "1", "-W", str(sec), ip]
-    try:
-        subprocess.run(cmd, capture_output=True, timeout=3, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return
+def _ping_one(ip: str, timeout_ms: int = 250) -> tuple[str, float | None]:
+    return ip, ping_rtt_ms(ip, timeout_ms=timeout_ms)
 
 
 def arp_discover(
@@ -101,9 +94,10 @@ def arp_discover(
     cancel: Event | None = None,
     workers: int = 48,
     on_status=None,
-) -> list[dict[str, str]]:
+) -> list[dict]:
     """對選定網卡子網做 ICMP 喚醒後讀取 ARP 表。"""
     cancel = cancel or Event()
+    rtt_by_ip: dict[str, float] = {}
     if hosts:
         if on_status:
             on_status(f"正在對 {adapter.name} 子網進行 ARP／Ping 探索（{len(hosts)} 個位址）…")
@@ -113,9 +107,11 @@ def arp_discover(
                 if cancel.is_set():
                     break
                 try:
-                    fut.result()
+                    ip, rtt = fut.result()
                 except Exception:
                     continue
+                if rtt is not None:
+                    rtt_by_ip[ip] = rtt
 
     network = None
     if adapter.network:
@@ -124,7 +120,7 @@ def arp_discover(
         except ValueError:
             network = None
 
-    results: list[dict[str, str]] = []
+    results: list[dict] = []
     seen: set[str] = set()
     for ip, mac in _read_arp_table():
         if ip == adapter.ipv4:
@@ -139,5 +135,8 @@ def arp_discover(
         if key in seen:
             continue
         seen.add(key)
-        results.append({"ip": ip, "mac": mac, "source": "ARP"})
+        rec: dict = {"ip": ip, "mac": mac, "source": "ARP"}
+        if ip in rtt_by_ip:
+            rec["rtt_ms"] = rtt_by_ip[ip]
+        results.append(rec)
     return results

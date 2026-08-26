@@ -29,7 +29,7 @@ def test_hosts_for_adapter_skips_self_and_limits():
 
 def test_device_index_merges_by_ip_and_sources():
     idx = DeviceIndex("Ethernet")
-    idx.upsert(ip="10.0.0.8", mac="00:1D:C1:00:00:01", source="ARP")
+    idx.upsert(ip="10.0.0.8", mac="00:1D:C1:00:00:01", source="ARP", rtt_ms=1.5, link_speed_mbps=1000)
     idx.upsert(
         ip="10.0.0.8",
         source="mDNS",
@@ -45,3 +45,5 @@ def test_device_index_merges_by_ip_and_sources():
     assert "mDNS" in d.discovery_sources
     assert d.vendor and "Audinate" in d.vendor
     assert d.mdns
+    assert d.rtt_ms == 1.5
+    assert d.link_speed_mbps == 1000
