@@ -18,6 +18,9 @@ def test_gui_smoke_lists_nics(monkeypatch):
     from app.gui import ScannerApp
     from app.models import NetworkDevice
 
+    monkeypatch.setattr("app.gui.load_settings", lambda: {})
+    monkeypatch.setattr("app.gui.save_settings", lambda _data: None)
+
     app = ScannerApp()
     try:
         app.update_idletasks()
@@ -42,8 +45,11 @@ def test_gui_smoke_lists_nics(monkeypatch):
         rows = app.tree.get_children()
         assert len(rows) == 2
         values = app.tree.item(rows[0])["values"]
-        assert values[0] == "192.168.10.30"
-        assert "Dante" in str(values[4])
+        cols = app.tree["columns"]
+        row = dict(zip(cols, values))
+        assert row["ip"] == "192.168.10.30"
+        assert "Dante" in str(row["av"])
+        assert str(row["web"]).startswith("http://")
         app.av_only_var.set(True)
         app._reload_table()
         assert len(app.tree.get_children()) == 1
@@ -57,7 +63,6 @@ def test_gui_smoke_lists_nics(monkeypatch):
         app.set_font_size(9)
         assert app.font_size == 9
         opened: list[str] = []
-        monkeypatch.setattr("app.gui.save_settings", lambda _data: None)
         monkeypatch.setattr("app.gui.webbrowser.open", lambda url: opened.append(url))
         app.open_selected_webpage()
         assert opened

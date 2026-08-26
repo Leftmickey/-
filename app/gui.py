@@ -211,7 +211,7 @@ class ScannerApp(tk.Tk):
         body.add(right, weight=2)
 
         ttk.Label(left, text="已發現的網路裝置", style="Panel.TLabel").pack(anchor="w", padx=8, pady=6)
-        columns = ("ip", "mac", "hostname", "vendor", "av", "source", "web")
+        columns = ("ip", "web", "mac", "hostname", "vendor", "av", "source")
         self.tree = ttk.Treeview(
             left,
             columns=columns,
@@ -228,7 +228,7 @@ class ScannerApp(tk.Tk):
             "source": "探索來源",
             "web": "網頁",
         }
-        widths = {"ip": 130, "mac": 140, "hostname": 180, "vendor": 150, "av": 140, "source": 110, "web": 160}
+        widths = {"ip": 130, "web": 180, "mac": 140, "hostname": 180, "vendor": 150, "av": 140, "source": 110}
         for col in columns:
             self.tree.heading(col, text=headings[col], command=lambda c=col: self._sort_by(c))
             self.tree.column(col, width=widths[col], minwidth=70, stretch=True, anchor="w")
@@ -420,12 +420,12 @@ class ScannerApp(tk.Tk):
                 iid=iid,
                 values=(
                     device.ip,
+                    preferred_web_url(device) or "—",
                     device.mac,
                     device.hostname,
                     device.vendor,
                     device.av_summary(),
                     ", ".join(device.discovery_sources),
-                    preferred_web_url(device) or "—",
                 ),
                 tags=(tag,),
             )
