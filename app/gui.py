@@ -4,11 +4,15 @@ import json
 import sys
 import threading
 import tkinter as tk
+import webbrowser
 from tkinter import filedialog, messagebox, ttk
+
 from app import __version__
 from app.discovery import discover
 from app.models import NetworkAdapter, NetworkDevice
 from app.nic import list_adapters
+from app.settings import DEFAULT_FONT, MAX_FONT, MIN_FONT, clamp_font_size, load_settings, save_settings
+from app.webpages import preferred_web_url, web_urls_for_device
 
 
 def _enable_dpi_awareness() -> None:
@@ -64,62 +68,105 @@ class ScannerApp(tk.Tk):
         self._device_by_iid: dict[str, NetworkDevice] = {}
         self._scan_thread: threading.Thread | None = None
         self._cancel = threading.Event()
-        self._font = _pick_font()
+        self._font_family = _pick_font()[0]
+        saved = load_settings()
+        self.font_size = clamp_font_size(saved.get("font_size", DEFAULT_FONT))
+        self._font = (self._font_family, self.font_size)
+        self._style = ttk.Style(self)
         self._build_style()
         self._build_ui()
+        self._apply_fonts()
         self.refresh_adapters()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _build_style(self) -> None:
-        style = ttk.Style(self)
         try:
-            style.theme_use("clam")
+            self._style.theme_use("clam")
         except tk.TclError:
             pass
+        self._apply_fonts()
+
+    def _apply_fonts(self) -> None:
+        size = self.font_size
+        family = self._font_family
+        self._font = (family, size)
+        style = self._style
+        header_size = max(size + 5, 14)
+        row_h = max(26, int(size * 2.5))
+        pad = max(4, size // 2)
         style.configure(".", background=BG, foreground=FG, font=self._font)
         style.configure("TFrame", background=BG)
         style.configure("Panel.TFrame", background=BG_PANEL)
-        style.configure("TLabel", background=BG, foreground=FG)
-        style.configure("Dim.TLabel", background=BG, foreground=FG_DIM)
-        style.configure("Panel.TLabel", background=BG_PANEL, foreground=FG)
-        style.configure("Header.TLabel", background=BG, foreground=ACCENT, font=(self._font[0], 16, "bold"))
-        style.configure("TButton", background=BG_INPUT, foreground=FG, padding=6)
+        style.configure("TLabel", background=BG, foreground=FG, font=self._font)
+        style.configure("Dim.TLabel", background=BG, foreground=FG_DIM, font=self._font)
+        style.configure("Panel.TLabel", background=BG_PANEL, foreground=FG, font=self._font)
+        style.configure("Header.TLabel", background=BG, foreground=ACCENT, font=(family, header_size, "bold"))
+        style.configure("TButton", background=BG_INPUT, foreground=FG, padding=pad, font=self._font)
         style.map("TButton", background=[("active", ACCENT_2)])
-        style.configure("Accent.TButton", background=ACCENT_2, foreground="#ffffff")
+        style.configure("Accent.TButton", background=ACCENT_2, foreground="#ffffff", padding=pad, font=self._font)
         style.map("Accent.TButton", background=[("active", ACCENT)])
-        style.configure("TCombobox", fieldbackground=BG_INPUT, background=BG_INPUT, foreground=FG)
+        style.configure("TCombobox", fieldbackground=BG_INPUT, background=BG_INPUT, foreground=FG, font=self._font)
         style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=BG_INPUT, foreground=FG, padding=(12, 6))
+        style.configure("TNotebook.Tab", background=BG_INPUT, foreground=FG, padding=(12, 6), font=self._font)
         style.map("TNotebook.Tab", background=[("selected", ACCENT_2)], foreground=[("selected", "#ffffff")])
         style.configure(
             "Treeview",
             background=BG_PANEL,
             foreground=FG,
             fieldbackground=BG_PANEL,
-            rowheight=26,
+            rowheight=row_h,
             borderwidth=0,
+            font=self._font,
         )
-        style.configure("Treeview.Heading", background=BG_INPUT, foreground=FG, relief="flat")
+        style.configure("Treeview.Heading", background=BG_INPUT, foreground=FG, relief="flat", font=self._font)
         style.map("Treeview", background=[("selected", ACCENT_2)], foreground=[("selected", "#ffffff")])
-        style.configure("TCheckbutton", background=BG, foreground=FG)
+        style.configure("TCheckbutton", background=BG, foreground=FG, font=self._font)
         style.configure("TSeparator", background=BORDER)
-        style.configure("Status.TLabel", background="#151515", foreground=FG_DIM)
+        style.configure("Status.TLabel", background="#151515", foreground=FG_DIM, font=self._font)
         style.configure("TLabelframe", background=BG_PANEL, foreground=FG)
-        style.configure("TLabelframe.Label", background=BG_PANEL, foreground=ACCENT)
+        style.configure("TLabelframe.Label", background=BG_PANEL, foreground=ACCENT, font=self._font)
         style.configure(
             "TSpinbox",
             fieldbackground=BG_INPUT,
             background=BG_INPUT,
             foreground=FG,
-            arrowsize=14,
+            arrowsize=max(12, size + 2),
             padding=3,
+            font=self._font,
         )
+        for widget in getattr(self, "_text_widgets", []):
+            widget.configure(font=(family, size))
+        if hasattr(self, "font_size_var"):
+            self.font_size_var.set(str(size))
+
+    def _change_font(self, delta: int) -> None:
+        self.set_font_size(self.font_size + delta)
+
+    def set_font_size(self, size: int) -> None:
+        new_size = clamp_font_size(size)
+        if new_size == self.font_size and hasattr(self, "_text_widgets"):
+            self._apply_fonts()
+            return
+        self.font_size = new_size
+        self._apply_fonts()
+        try:
+            save_settings({"font_size": self.font_size})
+        except OSError:
+            pass
+
 
     def _build_ui(self) -> None:
         header = ttk.Frame(self)
         header.pack(fill="x", padx=16, pady=(12, 6))
         ttk.Label(header, text="網路卡 · 區網裝置 · AV over IP", style="Header.TLabel").pack(side="left")
-        ttk.Label(header, text=_platform_label(), style="Dim.TLabel").pack(side="right")
+        font_bar = ttk.Frame(header)
+        font_bar.pack(side="right")
+        ttk.Label(font_bar, text=_platform_label(), style="Dim.TLabel").pack(side="right", padx=(12, 0))
+        ttk.Button(font_bar, text="A+", width=3, command=lambda: self._change_font(1)).pack(side="right", padx=2)
+        self.font_size_var = tk.StringVar(value=str(self.font_size))
+        ttk.Label(font_bar, textvariable=self.font_size_var, width=3, anchor="center").pack(side="right")
+        ttk.Button(font_bar, text="A-", width=3, command=lambda: self._change_font(-1)).pack(side="right", padx=2)
+        ttk.Label(font_bar, text="字體", style="Dim.TLabel").pack(side="right", padx=(0, 6))
 
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=16, pady=6)
@@ -136,6 +183,8 @@ class ScannerApp(tk.Tk):
         self.scan_btn.pack(side="left", padx=3)
         self.stop_btn = ttk.Button(btns, text="停止", command=self.stop_scan, state="disabled")
         self.stop_btn.pack(side="left", padx=3)
+        self.web_btn = ttk.Button(btns, text="開啟網頁", command=self.open_selected_webpage, state="disabled")
+        self.web_btn.pack(side="left", padx=3)
         ttk.Button(btns, text="匯出 JSON", command=self.export_json).pack(side="left", padx=3)
 
         opt = ttk.Frame(self)
@@ -162,7 +211,7 @@ class ScannerApp(tk.Tk):
         body.add(right, weight=2)
 
         ttk.Label(left, text="已發現的網路裝置", style="Panel.TLabel").pack(anchor="w", padx=8, pady=6)
-        columns = ("ip", "mac", "hostname", "vendor", "av", "source")
+        columns = ("ip", "mac", "hostname", "vendor", "av", "source", "web")
         self.tree = ttk.Treeview(
             left,
             columns=columns,
@@ -177,16 +226,22 @@ class ScannerApp(tk.Tk):
             "vendor": "廠商",
             "av": "AV over IP",
             "source": "探索來源",
+            "web": "網頁",
         }
-        widths = {"ip": 140, "mac": 150, "hostname": 200, "vendor": 180, "av": 160, "source": 120}
+        widths = {"ip": 130, "mac": 140, "hostname": 180, "vendor": 150, "av": 140, "source": 110, "web": 160}
         for col in columns:
             self.tree.heading(col, text=headings[col], command=lambda c=col: self._sort_by(c))
-            self.tree.column(col, width=widths[col], minwidth=80, stretch=True, anchor="w")
+            self.tree.column(col, width=widths[col], minwidth=70, stretch=True, anchor="w")
         yscroll = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=yscroll.set)
         self.tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(0, 8))
         yscroll.pack(side="right", fill="y", pady=(0, 8), padx=(0, 8))
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._show_device())
+        self.tree.bind("<Double-1>", lambda _e: self.open_selected_webpage())
+        self.tree.bind("<Return>", lambda _e: self.open_selected_webpage())
+        self.tree.bind("<Button-3>", self._on_tree_right_click)
+        if sys.platform == "darwin":
+            self.tree.bind("<Button-2>", self._on_tree_right_click)
         self.tree.tag_configure("av", background="#1c3d30", foreground=FG)
         self.tree.tag_configure("plain", background=BG_PANEL, foreground=FG)
 
@@ -196,14 +251,24 @@ class ScannerApp(tk.Tk):
         self.general_text = self._make_text_tab("一般")
         self.av_text = self._make_text_tab("AV over IP")
         self.raw_text = self._make_text_tab("原始資料")
+        self._text_widgets = [self.general_text, self.av_text, self.raw_text]
 
         status = ttk.Frame(self)
         status.pack(fill="x", side="bottom")
-        self.status_var = tk.StringVar(value="就緒。請選擇網路卡後按「搜尋裝置」。")
+        self.status_var = tk.StringVar(value="就緒。請選擇網路卡後按「搜尋裝置」。雙擊裝置可開啟網頁。")
         ttk.Label(status, textvariable=self.status_var, style="Status.TLabel", anchor="w").pack(fill="x", ipady=6, padx=8)
 
         self._sort_col = ""
         self._sort_desc = False
+        self.bind_all("<Control-plus>", lambda _e: self._change_font(1))
+        self.bind_all("<Control-equal>", lambda _e: self._change_font(1))
+        self.bind_all("<Control-minus>", lambda _e: self._change_font(-1))
+        self.bind_all("<Control-KP_Add>", lambda _e: self._change_font(1))
+        self.bind_all("<Control-KP_Subtract>", lambda _e: self._change_font(-1))
+        self.bind_all("<Control-0>", lambda _e: self.set_font_size(DEFAULT_FONT))
+        self.bind_all("<Control-MouseWheel>", self._on_ctrl_wheel)
+        self.bind_all("<Control-Button-4>", lambda _e: self._change_font(1))
+        self.bind_all("<Control-Button-5>", lambda _e: self._change_font(-1))
 
     def _make_text_tab(self, title: str) -> tk.Text:
         frame = ttk.Frame(self.nb, style="Panel.TFrame")
@@ -215,7 +280,7 @@ class ScannerApp(tk.Tk):
             fg=FG,
             insertbackground=FG,
             relief="flat",
-            font=(self._font[0], 10),
+            font=(self._font_family, self.font_size),
             padx=8,
             pady=8,
         )
@@ -289,6 +354,7 @@ class ScannerApp(tk.Tk):
         self._set_text(self.general_text, "")
         self._set_text(self.av_text, "")
         self._set_text(self.raw_text, "")
+        self.web_btn.configure(state="disabled")
         self._cancel.clear()
         self.scan_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
@@ -359,6 +425,7 @@ class ScannerApp(tk.Tk):
                     device.vendor,
                     device.av_summary(),
                     ", ".join(device.discovery_sources),
+                    preferred_web_url(device) or "—",
                 ),
                 tags=(tag,),
             )
@@ -367,6 +434,8 @@ class ScannerApp(tk.Tk):
         if children:
             self.tree.selection_set(children[0])
             self._show_device()
+        else:
+            self.web_btn.configure(state="disabled")
 
     def _sort_by(self, col: str) -> None:
         if self._sort_col == col:
@@ -381,6 +450,7 @@ class ScannerApp(tk.Tk):
             "vendor": lambda d: d.vendor or "",
             "av": lambda d: d.av_summary(),
             "source": lambda d: ",".join(d.discovery_sources),
+            "web": lambda d: preferred_web_url(d),
         }
         key = mapping[col]
         self.devices.sort(key=key, reverse=self._sort_desc)
@@ -389,10 +459,13 @@ class ScannerApp(tk.Tk):
     def _show_device(self) -> None:
         sel = self.tree.selection()
         if not sel:
+            self.web_btn.configure(state="disabled")
             return
         device = self._device_by_iid.get(sel[0])
         if not device:
+            self.web_btn.configure(state="disabled")
             return
+        self.web_btn.configure(state="normal")
         self._set_text(self.general_text, format_general(device))
         self._set_text(self.av_text, format_av(device))
         self._set_text(self.raw_text, json.dumps(device.to_dict(), ensure_ascii=False, indent=2))
@@ -416,6 +489,63 @@ class ScannerApp(tk.Tk):
             json.dump(payload, handle, ensure_ascii=False, indent=2)
         self.status_var.set(f"已匯出 {len(self.devices)} 台裝置 → {path}")
 
+    def _on_ctrl_wheel(self, event) -> None:
+        delta = int(getattr(event, "delta", 0) or 0)
+        if delta > 0:
+            self._change_font(1)
+        elif delta < 0:
+            self._change_font(-1)
+
+    def _selected_device(self) -> NetworkDevice | None:
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        return self._device_by_iid.get(sel[0])
+
+    def open_selected_webpage(self, url: str | None = None) -> None:
+        device = self._selected_device()
+        if not device:
+            messagebox.showinfo("尚未選擇", "請先在清單中選擇一台裝置。")
+            return
+        urls = web_urls_for_device(device)
+        target = url or (urls[0] if urls else "")
+        if not target:
+            messagebox.showinfo("沒有網頁", "這台裝置沒有可開啟的 HTTP／HTTPS 網址。")
+            return
+        webbrowser.open(target)
+        self.status_var.set(f"已開啟 {target}")
+
+    def _on_tree_right_click(self, event) -> None:
+        row = self.tree.identify_row(event.y)
+        if row:
+            self.tree.selection_set(row)
+            self._show_device()
+        device = self._selected_device()
+        menu = tk.Menu(self, tearoff=0)
+        if not device:
+            menu.add_command(label="（尚未選擇裝置）", state="disabled")
+        else:
+            urls = web_urls_for_device(device)
+            if not urls:
+                menu.add_command(label="沒有可開啟的網頁", state="disabled")
+            else:
+                menu.add_command(label="開啟網頁", command=lambda: self.open_selected_webpage(urls[0]))
+                if len(urls) > 1:
+                    menu.add_separator()
+                    for item in urls[:8]:
+                        menu.add_command(label=item, command=lambda u=item: self.open_selected_webpage(u))
+            menu.add_separator()
+            menu.add_command(label="複製網址", command=lambda: self._copy_text(urls[0] if urls else device.ip))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _copy_text(self, text: str) -> None:
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status_var.set(f"已複製 {text}")
+
     def _on_close(self) -> None:
         self._cancel.set()
         self.destroy()
@@ -425,6 +555,8 @@ def format_general(device: NetworkDevice) -> str:
     ports = ", ".join(str(p) for p in device.open_ports) or "—"
     banners = "\n".join(f"  {k}: {v}" for k, v in device.banners.items()) or "  —"
     services = ", ".join(device.services) or "—"
+    urls = web_urls_for_device(device)
+    web_lines = "\n".join(f"  {u}" for u in urls) if urls else "  —"
     return "\n".join(
         [
             f"IP 位址：{device.ip or '—'}",
@@ -435,6 +567,8 @@ def format_general(device: NetworkDevice) -> str:
             f"探索來源：{', '.join(device.discovery_sources) or '—'}",
             f"開放的 AV／管理埠：{ports}",
             f"服務：{services}",
+            "網頁（雙擊清單或按「開啟網頁」）：",
+            web_lines,
             "",
             "回應摘要：",
             banners,

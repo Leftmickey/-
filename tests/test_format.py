@@ -18,6 +18,7 @@ def test_format_general_contains_core_fields():
     assert "10.1.1.8" in text
     assert "Dante-Stage" in text
     assert "554" in text
+    assert "http://10.1.1.8/" in text
 
 
 def test_format_av_with_stream():

@@ -6,7 +6,7 @@ import sys
 import pytest
 
 
-def test_gui_smoke_lists_nics():
+def test_gui_smoke_lists_nics(monkeypatch):
     if sys.platform != "win32" and not os.environ.get("DISPLAY"):
         pytest.skip("沒有 DISPLAY，略過 GUI 測試")
     try:
@@ -50,5 +50,17 @@ def test_gui_smoke_lists_nics():
         assert "AV over IP" in app.title()
         av_panel = app.av_text.get("1.0", "end")
         assert "Dante" in av_panel
+        general = app.general_text.get("1.0", "end")
+        assert "http://" in general
+        app.set_font_size(16)
+        assert app.font_size == 16
+        app.set_font_size(9)
+        assert app.font_size == 9
+        opened: list[str] = []
+        monkeypatch.setattr("app.gui.save_settings", lambda _data: None)
+        monkeypatch.setattr("app.gui.webbrowser.open", lambda url: opened.append(url))
+        app.open_selected_webpage()
+        assert opened
+        assert opened[0].startswith("http://")
     finally:
         app.destroy()
